@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#1a1a1a;color:#eee;font-family:system-ui,sans-serif;overflow:hidden}
+#c{display:block;width:100vw;height:100vh}
+#ui{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);display:flex;gap:10px;z-index:10}
+#ui button{padding:8px 18px;border:1px solid #555;border-radius:20px;background:rgba(30,30,30,0.85);color:#ccc;font-size:13px;cursor:pointer;backdrop-filter:blur(6px);transition:all .2s}
+#ui button:hover,#ui button.active{background:rgba(200,170,80,0.25);border-color:#c4a94d;color:#f0d870}
+#info{position:fixed;top:16px;left:50%;transform:translateX(-50%);text-align:center;font-size:13px;color:#888;pointer-events:none}
+#info h1{font-size:20px;font-weight:500;color:#d4b44a;margin-bottom:4px}
+#dims{position:fixed;top:16px;right:16px;font-size:12px;color:#999;line-height:1.8;text-align:right}
+#dims span{color:#d4b44a}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"><h1>Galaxy Records Frisbee</h1>Drag to rotate · Scroll to zoom</div>
+<div id="dims">
+  ⌀ <span>280mm</span><br>
+  Rim height <span>20mm</span><br>
+  Plate <span>2.5mm</span><br>
+  Label ⌀ <span>100mm</span><br>
+  Weight <span>~135g</span>
+</div>
+<div id="ui">
+  <button class="active" onclick="setView('free')">Free rotate</button>
+  <button onclick="setView('top')">Top</button>
+  <button onclick="setView('bottom')">Bottom</button>
+  <button onclick="setView('side')">Side</button>
+  <button onclick="setView('section')">Cross-section</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(40,innerWidth/innerHeight,0.1,2000);
+camera.position.set(200,150,300);
+const renderer=new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setClearColor(0x1a1a1a);
+renderer.shadowMap.enabled=true;
+
+// Lights
+const amb=new THREE.AmbientLight(0xffffff,0.4);scene.add(amb);
+const dir=new THREE.DirectionalLight(0xffffff,0.8);dir.position.set(200,300,200);dir.castShadow=true;scene.add(dir);
+const dir2=new THREE.DirectionalLight(0x8888cc,0.3);dir2.position.set(-150,100,-100);scene.add(dir2);
+const rim=new THREE.PointLight(0xd4b44a,0.4,600);rim.position.set(0,100,250);scene.add(rim);
+
+// Materials
+const blackVinyl=new THREE.MeshStandardMaterial({color:0x111111,roughness:0.25,metalness:0.05});
+const rimMat=new THREE.MeshStandardMaterial({color:0x0a0a0a,roughness:0.15,metalness:0.1});
+const labelMat=new THREE.MeshStandardMaterial({color:0xc4a040,roughness:0.5,metalness:0.2});
+const labelDark=new THREE.MeshStandardMaterial({color:0x2a2218,roughness:0.6,metalness:0.1});
+const grooveMat=new THREE.MeshStandardMaterial({color:0x1a1a1a,roughness:0.35,metalness:0.08});
+
+// Parameters
+const OD=280, RIM_H=20, RIM_W=15, RIM_T=3, PLATE_T=2.5;
+const LABEL_D=100, LABEL_RAISE=1.5, HOLE_D=7;
+const R_O=OD/2, R_I=R_O-RIM_W, R_L=LABEL_D/2, R_H=HOLE_D/2;
+const SEG=120;
+
+const frisbeeGroup=new THREE.Group();
+
+// Helper: lathe a profile (array of [r,z] points)
+function latheGeom(profile,seg=SEG){
+  const pts=profile.map(p=>new THREE.Vector2(p[0],p[1]));
+  return new THREE.LatheGeometry(pts,seg);
+}
+
+// 1. Outer rim body
+const rimProfile=[
+  [R_O,0],[R_O,RIM_H],
+  [R_I,RIM_H],[R_I,RIM_H-PLATE_T],
+  [R_O-RIM_T,RIM_H-PLATE_T],[R_O-RIM_T,0],
+  [R_I,0],[R_I,RIM_H-PLATE_T]
+];
+// Build rim as multiple pieces for clean geometry
+// Outer wall
+const outerWall=latheGeom([[R_O,0],[R_O,RIM_H]]);
+const outerMesh=new THREE.Mesh(outerWall,rimMat);frisbeeGroup.add(outerMesh);
+// Rim top ring
+const rimTop=new THREE.RingGeometry(R_I,R_O,SEG);rimTop.rotateX(-Math.PI/2);
+const rimTopM=new THREE.Mesh(rimTop,rimMat);rimTopM.position.y=RIM_H;frisbeeGroup.add(rimTopM);
+// Rim bottom ring
+const rimBot=new THREE.RingGeometry(R_O-RIM_T,R_O,SEG);rimBot.rotateX(Math.PI/2);
+const rimBotM=new THREE.Mesh(rimBot,rimMat);frisbeeGroup.add(rimBotM);
+// Inner rim wall
+const innerWall=latheGeom([[R_O-RIM_T,0],[R_O-RIM_T,RIM_H-PLATE_T]]);
+const innerMesh=new THREE.Mesh(innerWall,blackVinyl);frisbeeGroup.add(innerMesh);
+// Cavity ceiling
+const cavCeil=new THREE.RingGeometry(R_I,R_O-RIM_T,SEG);cavCeil.rotateX(Math.PI/2);
+const cavCeilM=new THREE.Mesh(cavCeil,blackVinyl);cavCeilM.position.y=RIM_H-PLATE_T;frisbeeGroup.add(cavCeilM);
+// Cavity inner wall
+const cavInner=latheGeom([[R_I,0],[R_I,RIM_H-PLATE_T]]);
+const cavInnerM=new THREE.Mesh(cavInner,blackVinyl);frisbeeGroup.add(cavInnerM);
+// Cavity floor
+const cavFloor=new THREE.RingGeometry(R_I,R_O-RIM_T,SEG);cavFloor.rotateX(Math.PI/2);
+const cavFloorM=new THREE.Mesh(cavFloor,blackVinyl);frisbeeGroup.add(cavFloorM);
+
+// 2. Flight plate (bottom face)
+const plateBotGeo=new THREE.RingGeometry(R_H,R_I,SEG);plateBotGeo.rotateX(Math.PI/2);
+const plateBotM=new THREE.Mesh(plateBotGeo,blackVinyl);plateBotM.position.y=RIM_H-PLATE_T;frisbeeGroup.add(plateBotM);
+
+// 3. Flight plate top (with grooves as concentric torus rings)
+const plateTopGeo=new THREE.RingGeometry(R_L,R_I,SEG);plateTopGeo.rotateX(-Math.PI/2);
+const plateTopM=new THREE.Mesh(plateTopGeo,blackVinyl);plateTopM.position.y=RIM_H;frisbeeGroup.add(plateTopM);
+
+// 4. Grooves (thin torus rings on top surface)
+const grooveStart=R_L+5, grooveEnd=R_I-3;
+for(let r=grooveStart;r<grooveEnd;r+=1.8){
+  const torusGeo=new THREE.TorusGeometry(r,0.35,6,SEG);
+  torusGeo.rotateX(Math.PI/2);
+  const torus=new THREE.Mesh(torusGeo,grooveMat);
+  torus.position.y=RIM_H-0.1;
+  frisbeeGroup.add(torus);
+}
+
+// 5. Label area (raised cylinder)
+const labelCyl=new THREE.CylinderGeometry(R_L,R_L,LABEL_RAISE+PLATE_T,SEG);
+const labelMesh=new THREE.Mesh(labelCyl,labelDark);
+labelMesh.position.y=RIM_H-PLATE_T+(LABEL_RAISE+PLATE_T)/2;
+frisbeeGroup.add(labelMesh);
+
+// Label top disc (gold)
+const labelTopGeo=new THREE.RingGeometry(R_H+1,R_L-2,SEG);labelTopGeo.rotateX(-Math.PI/2);
+const labelTopM=new THREE.Mesh(labelTopGeo,labelMat);labelTopM.position.y=RIM_H+LABEL_RAISE+0.05;frisbeeGroup.add(labelTopM);
+
+// Label dark ring border
+const labelBorderGeo=new THREE.RingGeometry(R_L-2,R_L,SEG);labelBorderGeo.rotateX(-Math.PI/2);
+const labelBorderM=new THREE.Mesh(labelBorderGeo,labelDark);labelBorderM.position.y=RIM_H+LABEL_RAISE+0.05;frisbeeGroup.add(labelBorderM);
+
+// Inner label circle (darker for text area)
+const labelInnerGeo=new THREE.RingGeometry(R_H+1,R_L*0.45,SEG);labelInnerGeo.rotateX(-Math.PI/2);
+const labelInnerM=new THREE.Mesh(labelInnerGeo,labelDark);labelInnerM.position.y=RIM_H+LABEL_RAISE+0.1;frisbeeGroup.add(labelInnerM);
+
+// 6. Center hole
+const holeCyl=new THREE.CylinderGeometry(R_H,R_H,LABEL_RAISE+PLATE_T+1,SEG,1,true);
+const holeMesh=new THREE.Mesh(holeCyl,blackVinyl);
+holeMesh.position.y=RIM_H-PLATE_T+(LABEL_RAISE+PLATE_T)/2;
+frisbeeGroup.add(holeMesh);
+
+// Add "Galaxy" text as a simple ring indicator on the label
+const textRingGeo=new THREE.TorusGeometry(R_L*0.6,0.3,4,SEG);
+textRingGeo.rotateX(Math.PI/2);
+const textRing=new THREE.Mesh(textRingGeo,new THREE.MeshStandardMaterial({color:0x8a7030,roughness:0.5}));
+textRing.position.y=RIM_H+LABEL_RAISE+0.15;
+frisbeeGroup.add(textRing);
+
+// Ground shadow disc
+const shadowGeo=new THREE.CircleGeometry(R_O*1.1,64);shadowGeo.rotateX(-Math.PI/2);
+const shadowMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.2});
+const shadow=new THREE.Mesh(shadowGeo,shadowMat);shadow.position.y=-2;scene.add(shadow);
+
+scene.add(frisbeeGroup);
+
+// Cross-section clipping
+const clipPlane=new THREE.Plane(new THREE.Vector3(0,0,-1),0);
+let clipping=false;
+
+function enableClipping(on){
+  clipping=on;
+  renderer.clippingPlanes=on?[clipPlane]:[];
+  renderer.localClippingEnabled=on;
+  frisbeeGroup.traverse(c=>{if(c.material){
+    if(Array.isArray(c.material))c.material.forEach(m=>{m.clippingPlanes=on?[clipPlane]:[];m.clipShadows=on;m.side=on?THREE.DoubleSide:THREE.FrontSide;m.needsUpdate=true});
+    else{c.material.clippingPlanes=on?[clipPlane]:[];c.material.clipShadows=on;c.material.side=on?THREE.DoubleSide:THREE.FrontSide;c.material.needsUpdate=true}
+  }});
+}
+
+// Simple orbit controls
+let isDragging=false,prevX=0,prevY=0;
+let theta=0.6,phi=0.4,dist=350;
+let targetTheta=theta,targetPhi=phi,targetDist=dist;
+let autoRotate=true;
+
+const cv=document.getElementById('c');
+cv.addEventListener('pointerdown',e=>{isDragging=true;prevX=e.clientX;prevY=e.clientY;autoRotate=false});
+window.addEventListener('pointermove',e=>{if(!isDragging)return;const dx=e.clientX-prevX,dy=e.clientY-prevY;targetTheta-=dx*0.005;targetPhi=Math.max(-1.2,Math.min(1.5,targetPhi-dy*0.005));prevX=e.clientX;prevY=e.clientY});
+window.addEventListener('pointerup',()=>isDragging=false);
+cv.addEventListener('wheel',e=>{e.preventDefault();targetDist=Math.max(150,Math.min(600,targetDist+e.deltaY*0.5))},{passive:false});
+
+// Touch support
+cv.addEventListener('touchstart',e=>{if(e.touches.length===1){isDragging=true;prevX=e.touches[0].clientX;prevY=e.touches[0].clientY;autoRotate=false}},{passive:true});
+cv.addEventListener('touchmove',e=>{if(!isDragging||e.touches.length!==1)return;const dx=e.touches[0].clientX-prevX,dy=e.touches[0].clientY-prevY;targetTheta-=dx*0.005;targetPhi=Math.max(-1.2,Math.min(1.5,targetPhi-dy*0.005));prevX=e.touches[0].clientX;prevY=e.touches[0].clientY},{passive:true});
+cv.addEventListener('touchend',()=>isDragging=false);
+
+function setView(v){
+  document.querySelectorAll('#ui button').forEach(b=>b.classList.remove('active'));
+  event.target.classList.add('active');
+  autoRotate=false;
+  enableClipping(v==='section');
+  if(v==='top'){targetTheta=0;targetPhi=1.5;targetDist=320}
+  else if(v==='bottom'){targetTheta=0;targetPhi=-1.2;targetDist=320}
+  else if(v==='side'){targetTheta=0;targetPhi=0.05;targetDist=300}
+  else if(v==='section'){targetTheta=0.3;targetPhi=0.35;targetDist=300}
+  else{autoRotate=true;targetPhi=0.4;targetDist=350}
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  if(autoRotate)targetTheta+=0.003;
+  theta+=(targetTheta-theta)*0.08;
+  phi+=(targetPhi-phi)*0.08;
+  dist+=(targetDist-dist)*0.08;
+  camera.position.x=dist*Math.cos(phi)*Math.sin(theta);
+  camera.position.y=dist*Math.sin(phi)+10;
+  camera.position.z=dist*Math.cos(phi)*Math.cos(theta);
+  camera.lookAt(0,8,0);
+  renderer.render(scene,camera);
+}
+animate();
+
+window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body>
+</html>
